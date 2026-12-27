@@ -1,6 +1,6 @@
 # Penalty
 
-A card game for two to four players. [Play the public game](https://penalty-card-table.mohinibajajmb5.chatgpt.site).
+A card game for two to four players. [Play the public game](https://penalty.mohinibajaj.com/).
 
 Play against bots, pass one device around, or create a room and share its six-character code. Choose a name or play as a guest. Each turn lasts up to 30 seconds. Only the active player sees the facing card until they place it. The other players see the top cards on the table and territories.
 
@@ -25,7 +25,7 @@ Open the local URL printed by Wrangler. The dev command builds the client, appli
 - `drizzle/` contains the D1 schema migration. The Worker uses the `DB` binding for rooms.
 - `public/fonts/` includes the locally served fonts and their licenses.
 
-This repository packages the game from the managed deployment with a standalone Vite entry point and Cloudflare Worker. The managed site and this repository have separate release processes. Room data, player sessions and account credentials are excluded.
+The live game runs on Cloudflare Workers with static assets and D1. GitHub pushes do not deploy automatically. The database ID in the public configuration is a placeholder. Room data, player sessions and account credentials are excluded.
 
 ## Deploy an independent Cloudflare Worker
 
