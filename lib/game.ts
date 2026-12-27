@@ -8,7 +8,7 @@ export type Seat = {name:string,avatar:number,bot:boolean}
 export type Player = Seat & {hand:number[],pile:number[],penalties:number}
 export type Mode = 'quick'|'pass'|'room'
 export type Game = {
-  endedEarly?:boolean, players:Player[], mode:Mode, turn:number, start:number, center:number[][], order:number[],
+  missedPile?:number, endedEarly?:boolean, players:Player[], mode:Mode, turn:number, start:number, center:number[][], order:number[],
   deadline:number, step:number, history:string[], ready:boolean, last:string, lastCard:number,started:boolean
 }
 export function shuffled() {
@@ -51,17 +51,27 @@ function centerFor(g:Game,id:number|undefined) {
   const suit=Math.floor(id/13),stack=g.center[suit]
   return stack.length<13 && (g.start+stack.length)%13===id%13?'s'+suit:null
 }
-export function territoryTarget(g:Game){
-  if(g.ready||g.order.length===g.players.length)return null
-  return centerFor(g,g.players[g.turn].pile.at(-1))
-}
-export function targets(g:Game) {
-  if(g.order.length===g.players.length)return []
-  const id=g.players[g.turn].hand[0],rank=id%13
-  const center=centerFor(g,id)
+function destinations(g:Game,card:number|undefined){
+  if(card===undefined||g.order.length===g.players.length)return []
+  const center=centerFor(g,card)
   if(center)return [center]
-  const others=g.players.flatMap((p,i)=>i!==g.turn && p.pile.length && (p.pile[p.pile.length-1]+1)%13===rank?['p'+i]:[])
-  return others.length?others:['p'+g.turn]
+  return g.players.flatMap((p,i)=>i!==g.turn && p.pile.length && (p.pile.at(-1)!+1)%13===card%13?['p'+i]:[])
+}
+export function pileTargets(g:Game){
+  if(g.ready)return []
+  const p=g.players[g.turn]
+  const moves=destinations(g,p.pile.at(-1))
+  return moves[0]?.startsWith('p')&&centerFor(g,p.hand[0])?[]:moves
+}
+export function territoryTarget(g:Game){
+  return pileTargets(g)[0]??null
+}
+export function targets(g:Game):string[] {
+  if(g.order.length===g.players.length)return []
+  const p=g.players[g.turn]
+  const moves=destinations(g,p.hand[0])
+  if(moves[0]?.startsWith('p')&&centerFor(g,p.pile.at(-1)))return []
+  return moves.length?moves:['p'+g.turn]
 }
 function refill(g:Game,i:number){
   const p=g.players[i]
@@ -82,15 +92,48 @@ function next(g:Game){
   }
   return g.turn
 }
+function complete(g:Game){
+  if(g.order.length<g.players.length-1)return false
+  if(g.order.length===g.players.length-1)g.order.push(next(g))
+  delete g.missedPile
+  g.ready=false
+  g.deadline=0
+  return true
+}
+export function givePenalty(g:Game,from:number,now:number) {
+  if(g.deadline && now>=g.deadline)return false
+  return transferPenalty(g,from,now)
+}
+function transferPenalty(g:Game,from:number,now:number){
+  const offender=g.missedPile, donor=g.players[from]
+  if(offender===undefined||from===offender||!donor?.hand.length||g.order.includes(from)||
+    g.order.includes(offender))return false
+  delete g.missedPile
+  const player=g.players[offender]
+  // Give from the back so a player keeps the facing card already on screen.
+  player.hand.push(donor.hand.pop()!)
+  player.penalties++
+  log(g,donor.name+' gave '+player.name+' a penalty for a missed pile move')
+  refill(g,from)
+  g.step++
+  if(!complete(g)&&g.order.includes(g.turn)){
+    g.turn=next(g)
+    begin(g,now,true)
+  }
+  return true
+}
 export function play(g:Game,to:string,now:number) {
   if(g.ready || g.order.length===g.players.length)return false
   const i=g.turn, p=g.players[i], own='p'+i
-  if(to==='territory'){
-    const destination=territoryTarget(g)
-    if(!destination)return false
-    const c=p.pile.pop()!
-    g.center[+destination[1]].push(c)
-    log(g,p.name+' moved '+label(c)+' from their territory to the center')
+  const moves=pileTargets(g)
+  if(to==='territory'||to.startsWith('territory:')){
+    const destination=to==='territory'?moves[0]:to.slice('territory:'.length)
+    if(!moves.includes(destination))return false
+    delete g.missedPile
+    const c=p.pile.pop()!, dest=+destination[1], center=destination[0]==='s'
+    if(center)g.center[dest].push(c)
+    else g.players[dest].pile.push(c)
+    log(g,p.name+' moved '+label(c)+' from their pile to '+(center?'the center':g.players[dest].name))
     g.last=destination
     g.lastCard=c
     g.step++
@@ -100,8 +143,11 @@ export function play(g:Game,to:string,now:number) {
   const valid=targets(g), timeout=to==='time'
   if(timeout)to=own
   if(!valid.includes(to) && to!==own)return false
+  delete g.missedPile
+  // Decide before covering the pile or recycling the last card of the hand.
+  if(to===own&&moves.length)g.missedPile=i
   const c=p.hand.shift()!, dest=+to[1], table=to[0]==='s'
-  const missed=to===own && !valid.includes(own)
+  const missed=to===own && !valid.includes(own) && g.missedPile===undefined
   if(table) g.center[dest].push(c)
   else g.players[dest].pile.push(c)
   if(missed){
@@ -116,11 +162,7 @@ export function play(g:Game,to:string,now:number) {
   g.last=to
   g.lastCard=c
   g.step++
-  if(g.order.length>=g.players.length-1){
-    if(g.order.length===g.players.length-1)g.order.push(next(g))
-    g.deadline=0
-    return true
-  }
+  if(complete(g))return true
   if(to===own || g.order.includes(i))g.turn=next(g)
   begin(g,now,g.turn!==i)
   return true
@@ -130,6 +172,7 @@ export function endGame(g:Game){
   const left=(i:number)=>g.players[i].hand.length+g.players[i].pile.length
   const remaining=g.players.map((_,i)=>i).filter(i=>!g.order.includes(i))
   g.order.push(...remaining.sort((a,b)=>left(a)-left(b)))
+  delete g.missedPile
   g.endedEarly=true
   g.ready=false
   g.deadline=0
@@ -138,6 +181,11 @@ export function endGame(g:Game){
 }
 export function tick(g:Game,now:number) {
   if(g.deadline && now>=g.deadline) {
+    if(g.players[g.turn].bot&&g.missedPile!==undefined){
+      const turn=g.turn
+      transferPenalty(g,turn,now)
+      if(g.turn!==turn||!g.deadline)return true
+    }
     return play(g,g.players[g.turn].bot?(territoryTarget(g)?'territory':targets(g)[0]):'time',now)
   }
   return false
@@ -154,6 +202,8 @@ export function view(g:Game,viewer:number) {
     })),
     center:g.center.map(s=>({top:s.at(-1),size:s.length})),
     face:canSee?g.players[g.turn].hand[0]:undefined,
+    missedPile:g.missedPile,
+    pileTargets:canSee?pileTargets(g):[],
     territoryTarget:canSee?territoryTarget(g):null,
     targets:canSee?targets(g):[]
   }

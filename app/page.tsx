@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
 import {BookOpen,Users,Play,Volume2,VolumeX,Settings,ChevronLeft,Pencil,Plus,X,Copy,Check,Globe,Smartphone,Timer,Layers,History,Lightbulb,Pause,LogOut,RotateCcw,Trophy,Hand,Spade} from 'lucide-react'
-import {endGame,placeAt,CARD_MS,type Game,type Board,type Seat,deal,view,tick,reveal,play,ranks,suits,label} from '../lib/game'
+import {givePenalty,endGame,placeAt,CARD_MS,type Game,type Board,type Seat,deal,view,tick,reveal,play,ranks,suits,label} from '../lib/game'
 import {useCardDrag} from './useCardDrag'
 import Clock from './Clock'
 import {previewPlacement,seatName} from '../lib/interaction'
@@ -47,6 +47,7 @@ export default function Home(){
  const [pending,setPending]=useState<{step:number,to:string}|null>(null)
  const sending=useRef<number|null>(null)
  const lastSample=useRef({rtt:Infinity,at:0})
+ const [pileStep,setPileStep]=useState<number|null>(null)
  const [hint,setHint]=useState(false)
  const [message,setMessage]=useState('')
  const prev=useRef<Panel>('')
@@ -62,6 +63,10 @@ export default function Home(){
  const done=b && b.order.length===b.players.length
  const mine=b?.mode==='pass'?b.turn:room?.me??0
  const active=!!b && !done && mine===b.turn && !b.ready && !placing
+ const pileSelected=active&&pileStep===b?.step
+ const destinations=b?.pileTargets??[]
+ const offender=b?.missedPile
+ const canClaim=!!b&&!done&&!placing&&offender!==undefined&&offender!==mine&&!b.order.includes(mine)
  const player=b?.players[b.turn]
  const online=!!room
  const canPause=!!local && !done
@@ -207,7 +212,7 @@ export default function Home(){
    return ()=>clearTimeout(t)
  },[local,panel])
  useEffect(()=>{
-   setHint(false);setMessage('')
+   setHint(false);setMessage('');setPileStep(null)
    if(b && b.step>1&&!b.ready)beep(b.history[0].includes('penalty')?'bad':active?'good':'tap')
  },[b?.step])
  useEffect(()=>{
@@ -228,14 +233,31 @@ export default function Home(){
    pauseAt.current=0;prev.current=''
    setLocal(g);setPanel('')
  }
+ function claim(){
+   if(!canClaim||busy||!b||panel)return
+   if(room){void request('penalty',room.code,undefined,b.step);return}
+   if(!local)return
+   const g=structuredClone(local), now=Date.now()
+   if(!tick(g,now))givePenalty(g,mine,now)
+   setLocal(g)
+ }
+ function tapPile(){
+   if(!b||!active)return
+   if(destinations.length>1){setPileStep(pileSelected?null:b.step);return}
+   if(destinations.length)choose('territory:'+destinations[0])
+   else if(b.targets.includes('p'+mine))choose('p'+mine)
+   else flash('Your pile has no move. Play your facing card.')
+ }
  function choose(to:string){
    if(!b||!active||panel)return
-   if(to==='territory' && !b.territoryTarget){
-     flash('Your top card doesn’t fit the center yet.');return
+   if(to.startsWith('territory:')){
+     if(!destinations.includes(to.slice('territory:'.length))){
+       flash(destinations[0]?.startsWith('s')?'Move your pile card to the center first.':'That pile card doesn’t fit there.');return
+     }
+   }else if(!b.targets.includes(to)&&to!=='p'+mine){
+     beep('bad');flash(!b.targets.length?'Move your pile card to the center first.':b.targets[0].startsWith('s')?'Center takes priority':'That pile doesn’t match');return
    }
-   if(to!=='territory'&&!b.targets.includes(to)&&to!=='p'+mine){
-     beep('bad');flash(b.targets[0][0]==='s'?'Center takes priority':'That pile doesn’t match');return
-   }
+   setPileStep(null)
    if(room){
      if(sending.current!==null)return
      sending.current=b.step
@@ -250,9 +272,8 @@ export default function Home(){
  }
  useCardDrag(active&&!panel,b?.step??0,(source,to,tap)=>{
    if(source==='territory'){
-     if(tap&&!b?.territoryTarget&&b?.targets.includes('p'+mine))choose('p'+mine)
-     else if(tap||to===b?.territoryTarget)choose('territory')
-     else if(to)flash('Use the matching suit in the center.')
+     if(tap)tapPile()
+     else if(to)choose('territory:'+to)
    }else if(to)choose(to)
    else if(tap)flash('Tap the pile where you want to play.')
  })
@@ -260,15 +281,15 @@ export default function Home(){
  function pile(to:string,n:number|undefined,placeholder:React.ReactNode,title:string){
    const ownCard=to==='p'+mine&&n!==undefined
    const canMove=ownCard&&active&&!!b?.territoryTarget
-   const guide=active&&((hint||prefs.hints)&&b?.targets.includes(to)||canMove)
+   const guide=active&&(pileSelected?destinations.includes(to):canMove||(hint||prefs.hints)&&(b?.targets.includes(to)||destinations.includes(to)))
    const tap=(e:React.MouseEvent)=>{
      // A territory pointer gesture is resolved on release. Keyboard clicks have no pointer.
-     if(ownCard){if(e.detail===0)choose(canMove||!b?.targets.includes(to)?'territory':to);return}
-     choose(to===b?.territoryTarget?'territory':to)
+     if(ownCard){if(e.detail===0)tapPile();return}
+     choose(pileSelected||destinations.includes(to)&&!b?.targets.includes(to)?'territory:'+to:to)
    }
    return <button data-pile={to} className={'slot '+(guide?'guide ':'')+(ownCard&&active?'movable ':'')+(b?.last===to?'recent':'')}
      data-source={ownCard&&active?'territory':undefined} onClick={tap} disabled={!active}
-     aria-label={title+(n===undefined?' empty':' '+label(n))+(canMove?' • Play to center':'')} key={to+':'+n}>
+     aria-label={title+(n===undefined?' empty':' '+label(n))+(canMove?' • Play pile card':'')} key={to+':'+n}>
      {n===undefined?placeholder:<Card n={n}/>}
    </button>
  }
@@ -305,14 +326,17 @@ export default function Home(){
  </div>
  <section className="central"><h2>Central table <i/> Starts at {ranks[b.start]}</h2>
  <div className="suits">{b.center.map((s,i)=>pile('s'+i,s.top,<Suit i={i}/>,suits[i]+' center'))}</div></section>
- <div className="status" aria-live="polite">{message||error||(placing?'Placing card…':b.history[0])}</div>
+ <div className={'status'+(canClaim?' challenge':'')} aria-live="polite">
+ {canClaim&&offender!==undefined?<><span>{error||b.players[offender].name+' missed a pile move'}</span>
+ <button disabled={busy} onClick={claim}>{busy?'Checking…':'Give penalty'}</button></>:
+ message||error||(placing?'Placing card…':pileSelected?'Choose a highlighted pile':b.history[0])}</div>
  <section className="yours">
  <div className="who"><div className="info"><Avatar id={b.players[mine].avatar}/><div><strong>{b.players[mine].name}</strong><small>{b.players[mine].count} in hand</small></div></div><span>{b.players[mine].penalties} {b.players[mine].penalties===1?'penalty':'penalties'}</span></div>
  <div className="face"><div className="pairs">
  <div className="position">{mine===b.turn&&b.face!==undefined?<div className={'flip'+(active?' movable':'')} key={b.face} data-source={active?'hand':undefined}><Card n={b.face}/></div>:<div className="back"/>}
  <span className="caption">{active||b.ready?'Facing card':'Your hand'}</span></div>
  <div className="position">{pile('p'+mine,b.players[mine].top,<Hand/>,'Your territory')}
- {active&&b.territoryTarget?<button className="caption playTop" onClick={()=>choose('territory')}>To center</button>:<span className="caption">My pile · {b.players[mine].size}</span>}</div>
+ {active&&b.territoryTarget?<button className="caption playTop" onClick={tapPile}>{pileSelected?'Cancel':b.territoryTarget.startsWith('s')?'To center':'Play pile'}</button>:<span className="caption">My pile · {b.players[mine].size}</span>}</div>
  </div></div>
  <div className="action">
  {b.ready?<><strong>{player?.name}’s turn</strong><button className="cta small" onClick={()=>{const g=structuredClone(local!);const now=Date.now();reveal(g,now);setLocal(g)}}>Flip card</button></>:<>
@@ -322,7 +346,7 @@ export default function Home(){
  </>}
  </div>
  </section>
- <div className="foot">{b.ready?b.mode==='pass'?'Pass the device, then flip to start the timer.':'Flip your first card to start the timer.':active?b.territoryTarget?'Tap your highlighted territory card or drag it to the center.':'Tap a pile or drag your card. Place & end turn adds it to your pile.':placing?'':'Facing cards stay private until played.'}</div>
+ <div className="foot">{canClaim?'Give one card from your hand before the next play, or let it pass.':b.ready?b.mode==='pass'?'Pass the device, then flip to start the timer.':'Flip your first card to start the timer.':active?pileSelected?'Tap a highlighted destination or tap your pile to cancel.':b.territoryTarget?'Tap your highlighted pile card or drag it to a matching spot.':'Tap a pile or drag your card. Place & end turn adds it to your pile.':placing?'':'Facing cards stay private until played.'}</div>
  </div>
  </>}
  {!b&&(message||error&&!panel)&&<div className="toast">{message||error}</div>}
@@ -369,9 +393,10 @@ export default function Home(){
  <li><b>Your territory.</b> If neither works, drag the facing card to your pile or choose <b>Place &amp; end turn</b> to pass immediately.</li></ol>
  <p>Playing your facing card to the center or an opponent gives you another card and a fresh timer.</p>
  <h3>Play from your territory</h3>
- <p>On your turn, tap the highlighted top card in your territory or drag it to the matching center pile. The same suit and rank rules apply. If the pile is highlighted, tapping it plays its top card. When no other play is available, tapping your pile places your facing card there. A play from your pile keeps your facing card and gives you another 30 seconds. You can repeat this for each eligible top card.</p>
- <h3>Penalties & recycling</h3>
- <p>Time runs out? Your card goes to your territory. If you miss a valid move, the next player gives you a card. It goes to the back of your hand.</p>
+ <p>Your top pile card can go to the center or onto another player’s pile one rank below it. Center moves come first. Tap the highlighted card or drag it. If more than one pile matches, tap your choice. You keep your facing card, get another 30 seconds and can play the newly exposed top card too.</p>
+ <h3>Penalties &amp; recycling</h3>
+ <p>End your turn or run out of time with a playable pile card? Any opponent still playing can tap <b>Give penalty</b> before the next move. The first to claim gives you one card from the back of their hand. In Pass &amp; Play the next player makes the call. Bots claim on their turn.</p>
+ <p>If you miss only a facing card move, the next player gives you a card automatically. A missed turn costs at most one card.</p>
  <p>When your hand runs out, pick up your territory top card first. If both are empty, you finish. Everyone else plays on for places.</p>
  {online&&<p>The online clock keeps running while you read.</p>}
  <button className="cta small" onClick={close}>Got it</button></div>}

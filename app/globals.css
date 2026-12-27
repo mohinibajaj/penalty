@@ -315,3 +315,11 @@ label>input:only-child{margin-top:10px}
  .action .hint{font-size:13px}
  .opponents{gap:6px}
 }
+.status.challenge{display:flex;gap:10px;align-items:center;justify-content:center;padding:4px 5px 4px 15px;max-width:100%;border:1px solid #ffcf5770;line-height:1.2}
+.challenge span{overflow-wrap:anywhere}
+.challenge button{flex:none;font-weight:950;color:#122f28;background:var(--gold);border-radius:22px;min-height:40px;padding:0 15px}
+.challenge button:disabled{opacity:.7}
+@media(max-width:420px),(max-height:520px){
+ .status.challenge{gap:6px;font-size:13px;padding-left:10px}
+ .challenge button{padding:0 10px;min-height:36px}
+}

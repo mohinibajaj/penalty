@@ -21,8 +21,9 @@ export function hitTest(zones:DropZone[],x:number,y:number,padding:number){
 // a new card, transfers a penalty, recycles a pile and advances the turn.
 export function previewPlacement(board:Board,to:string):Board {
   const i=board.turn
-  const territory=to==='territory'
-  const dest=territory?board.territoryTarget:to
+  const territory=to==='territory'||to.startsWith('territory:')
+  const dest=to==='territory'?board.territoryTarget:territory?to.slice('territory:'.length):to
+  if(territory&&(!dest||!board.pileTargets.includes(dest)))return board
   const card=territory?board.players[i].top:board.face
   if(!dest || card===undefined || (!territory&&!board.targets.includes(to)&&to!=='p'+i))return board
   const players=board.players.map(p=>({...p}))
@@ -34,7 +35,7 @@ export function previewPlacement(board:Board,to:string):Board {
   target.top=card
   target.size++
   return {...board,players,center,face:territory?board.face:undefined,last:dest,lastCard:card,
-    targets:[],territoryTarget:null}
+    missedPile:undefined,pileTargets:[],targets:[],territoryTarget:null}
 }
 
 export function seatName(input:string,index:number){

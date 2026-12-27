@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import {deal,endGame,play,tick,view,type Game,type Seat} from '../../../lib/game'
+import {deal,endGame,givePenalty,play,tick,view,type Game,type Seat} from '../../../lib/game'
 
 type Room={members:(Seat & {key:string})[],game?:Game}
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -68,8 +68,11 @@ export async function POST(request:Request) {
     }else if(r.game){
       const g=r.game
       // Every player sees the same server clock. Reject stale and out-of-turn inputs.
-      if(!tick(g,now)&&op==='move'&&g.turn===me&&g.step===step&&typeof to==='string'&&(to==='territory'||/^[ps][0-3]$/.test(to))){
-        play(g,to,now)
+      if(!tick(g,now)&&g.step===step){
+        if(op==='penalty')givePenalty(g,me,now)
+        else if(op==='move'&&g.turn===me&&typeof to==='string'&&/^(territory|(?:territory:)?[ps][0-3])$/.test(to)){
+          play(g,to,now)
+        }
       }
     }
     const state=JSON.stringify(r)

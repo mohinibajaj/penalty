@@ -6,6 +6,7 @@ const wire=(game,i)=>JSON.parse(JSON.stringify(view(game,i)))
 function hidden(board){
   assert.ok(!('face' in board))
   assert.deepEqual(board.targets,[])
+  assert.deepEqual(board.pileTargets,[])
   assert.equal(board.territoryTarget,null)
   for(const player of board.players){
     for(const k of ['hand','pile','key'])assert.ok(!(k in player))
