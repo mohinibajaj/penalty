@@ -323,3 +323,19 @@ label>input:only-child{margin-top:10px}
  .status.challenge{gap:6px;font-size:13px;padding-left:10px}
  .challenge button{padding:0 10px;min-height:36px}
 }
+
+
+/* Offline entry point and genuine install status, using the existing table theme. */
+.choices .cta.offline{color:#f8e4a2;background:linear-gradient(#194e48,#10332f);box-shadow:inset 0 3px #35776a,0 5px #081f1d,0 8px #101e20;text-shadow:0 2px 0 #072d26}
+.offline-status{display:flex;gap:6px;align-items:center;justify-content:center;text-align:center;font-size:12px;color:#d3e9d5;margin:-12px 12px 14px;line-height:1.4}
+.option:disabled{opacity:.55;cursor:not-allowed}
+@media (max-width:600px){.choices{gap:15px;margin:20px 0 24px}.choices .cta{min-height:52px}.offline-status{margin:0 10px 10px}.welcome{padding-bottom:20px}}
+@media (orientation:landscape) and (max-height:480px){.offline-status{order:4;margin:0;width:40vw}.choices .cta{min-height:40px}}
+.nearby-pair{display:grid;gap:12px}
+.pair-code{display:block;width:min(100%,280px);height:auto;margin:0 auto;border:8px solid white;border-radius:12px;image-rendering:pixelated}
+.pair-video{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#09231f}
+.nearby-pair details{font-size:13px;color:#d3e9d5;line-height:1.4;text-align:left}
+.nearby-pair summary{cursor:pointer;padding:8px}
+.nearby-pair textarea{display:block;width:100%;min-height:76px;resize:vertical;background:#082d29;color:white;border:1px solid #b8e2d2;border-radius:8px;padding:8px;font:12px monospace;overflow-wrap:anywhere}
+.slot.selectedPile,.slot.selectedPile:hover:enabled{outline:3px solid #fff2b6;outline-offset:3px;transform:translateY(-8px);box-shadow:0 9px 18px #001e1c99}
+.position .playTop{min-height:30px;margin-top:4px;padding:2px 6px}

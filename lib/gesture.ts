@@ -10,6 +10,14 @@ type Session={
 export type DropHandler=(source:Source,to?:string,tap?:boolean)=>void
 export function bindCardDrag(step:number,drop:DropHandler){
    const drag:{current:Session|null}={current:null}
+   // Let an ordinary pointer tap reach the button's accessible click handler.
+   // Swallow the compatibility click immediately following a completed drag.
+   let dragEndedAt=-Infinity
+   function suppressClick(e:MouseEvent){
+     if(e.detail && performance.now()-dragEndedAt<450){
+       e.preventDefault();e.stopImmediatePropagation();dragEndedAt=-Infinity
+     }
+   }
    function reset(){
      const d=drag.current
      if(!d)return
@@ -46,7 +54,7 @@ export function bindCardDrag(step:number,drop:DropHandler){
    }
    function move(d:Session,p:Point){
      const x=p.clientX-d.x,y=p.clientY-d.y
-     if(!d.lifted&&Math.hypot(x,y)<5)return
+     if(!d.lifted&&Math.hypot(x,y)<(d.touch?12:5))return
      if(!d.lifted){d.lifted=true;d.el.classList.add('lifted')}
      d.card.style.transform='translate3d('+x+'px,'+y+'px,0) scale(1.04)'
      const to=location(d,p)
@@ -57,12 +65,15 @@ export function bindCardDrag(step:number,drop:DropHandler){
      }
    }
    function end(d:Session,p:Point){
-     const tap=!d.lifted&&Math.hypot(p.clientX-d.x,p.clientY-d.y)<8
+     const tap=!d.lifted&&Math.hypot(p.clientX-d.x,p.clientY-d.y)<(d.touch?13:8)
      const target=tap?undefined:location(d,p)
      reset()
+     if(d.kind==='pointer'&&tap&&d.source==='territory')return
+     if(d.kind==='pointer'&&!tap)dragEndedAt=performance.now()
      if(d.step===step&&d.el.isConnected)drop(d.source,target,tap)
    }
    function pointerStart(e:PointerEvent){
+     dragEndedAt=-Infinity
      if(e.isPrimary&&e.button===0)begin(e.target,e,e.pointerId,'pointer',e.pointerType==='touch')
    }
    function pointerMove(e:PointerEvent){
@@ -94,6 +105,7 @@ export function bindCardDrag(step:number,drop:DropHandler){
    }
    const c=new AbortController()
    const opts={capture:true,passive:false,signal:c.signal}
+   window.addEventListener('click',suppressClick,opts)
    window.addEventListener('pointerdown',pointerStart,opts)
    window.addEventListener('pointermove',pointerMove,opts)
    window.addEventListener('pointerup',pointerEnd,opts)
